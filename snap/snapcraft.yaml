@@ -47,5 +47,11 @@ parts:
       - go/latest/stable
     build-packages:
       - gcc
+      - git
     source: https://github.com/42wim/matterbridge.git
-    source-tag: $SNAPCRAFT_PROJECT_VERSION
+    source-commit: 6dafebc7cc7863e40840488a6e673f918965b0a4
+    override-build: |
+      set -eu
+      craftctl default
+      install -d "$CRAFT_PART_INSTALL/usr/share/matterbridge"
+      git -C "$CRAFT_PART_SRC" rev-parse HEAD > "$CRAFT_PART_INSTALL/usr/share/matterbridge/upstream-revision"
