@@ -46,17 +46,25 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def cleanup_service(owner, report):
+    try:
+        run(['snap', 'stop', 'matterbridge'])
+    finally:
+        if owner is not None:
+            require(not CONFIG.is_symlink() and CONFIG.stat().st_ino == owner, 'Fixture ownership changed')
+            CONFIG.unlink()
+            report['checks'].append('owned-fixture-cleanup')
+
+
 def main():
     require(os.geteuid() == 0, 'Run in a disposable guest as root for service lifecycle checks')
     require(not CONFIG.exists() and not CONFIG.is_symlink(), 'Refusing an existing service configuration')
     require(CONFIG.parent.is_dir() and not CONFIG.parent.is_symlink(), 'Expected snap common directory')
-    artifact = Path(os.environ['SNAP_FILE']).resolve(strict=True)
     evidence = ROOT / 'test-results'
     evidence.mkdir(exist_ok=True)
     report = {'passed': False, 'checks': [], 'scope': 'amd64 strict service with two owned loopback APIs'}
     token = secrets.token_hex(32)
     owner = None
-    service_owned = False
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     def request(port, path, payload=None, authenticated=True):
@@ -109,6 +117,7 @@ def main():
         report.setdefault('messages', []).append({'phase': label, 'text': text, 'delivered': True})
 
     try:
+        artifact = Path(os.environ['SNAP_FILE']).resolve(strict=True)
         recipe = yaml.safe_load((ROOT / 'snap/snapcraft.yaml').read_text())
         root = Path('/snap/matterbridge/current').resolve(strict=True)
         meta = yaml.safe_load((root / 'meta/snap.yaml').read_text())
@@ -125,7 +134,6 @@ def main():
                       version=meta['version'])
         report['checks'].append('installed-identity')
         run(['snap', 'stop', 'matterbridge'])
-        service_owned = True
         with CONFIG.open('x') as stream:
             os.fchmod(stream.fileno(), 0o600)
             owner = os.fstat(stream.fileno()).st_ino
@@ -185,12 +193,7 @@ def main():
                 (evidence / 'service.log').write_text((logs.stdout + logs.stderr).replace(token, '[redacted]'))
             except Exception:
                 report['service_log_unavailable'] = True
-            if service_owned:
-                run(['snap', 'stop', 'matterbridge'])
-            if owner is not None:
-                require(not CONFIG.is_symlink() and CONFIG.stat().st_ino == owner, 'Fixture ownership changed')
-                CONFIG.unlink()
-                report['checks'].append('owned-fixture-cleanup')
+            cleanup_service(owner, report)
             report['passed'] = not report.get('error') and len(report['checks']) == 8
         finally:
             (evidence / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
