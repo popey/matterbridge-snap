@@ -18,55 +18,26 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Get latest version from upstream
-        id: latest
+      - name: Resolve release and update version and source together
+        id: update
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          LATEST_VERSION=$(gh release view --repo 42wim/matterbridge --json tagName -q '.tagName')
-          if [ -z "$LATEST_VERSION" ] || [ "$LATEST_VERSION" = "null" ]; then
-            echo "::error::Failed to fetch latest version from GitHub API"
-            exit 1
-          fi
-          echo "version=$LATEST_VERSION" >> $GITHUB_OUTPUT
-          echo "Latest upstream version: $LATEST_VERSION"
-
-      - name: Get current version from snapcraft.yaml
-        id: current
-        run: |
-          CURRENT_VERSION=$(grep "^version:" snap/snapcraft.yaml | head -1 | sed "s/version: *['\"]\{0,1\}\(.*\)['\"]\{0,1\}/\1/" | sed "s/['\"]//g")
-          echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
-          echo "Current snap version: $CURRENT_VERSION"
-
-      - name: Compare versions
-        id: compare
-        run: |
-          if [ "${{ steps.latest.outputs.version }}" != "${{ steps.current.outputs.version }}" ]; then
-            echo "needs_update=true" >> $GITHUB_OUTPUT
-            echo "Version mismatch - update needed"
-          else
-            echo "needs_update=false" >> $GITHUB_OUTPUT
-            echo "Versions match - no update needed"
-          fi
-
-      - name: Update snapcraft.yaml
-        if: steps.compare.outputs.needs_update == 'true'
-        run: |
-          sed -i "s/^version: .*/version: '${{ steps.latest.outputs.version }}'/" snap/snapcraft.yaml
+        run: python3 -O scripts/update_source.py
 
       - name: Create Pull Request
-        if: steps.compare.outputs.needs_update == 'true'
+        if: steps.update.outputs.needs_update == 'true'
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "Update to ${{ steps.latest.outputs.version }}"
-          title: "Update to ${{ steps.latest.outputs.version }}"
+          commit-message: "Update to ${{ steps.update.outputs.version }}"
+          title: "Update to ${{ steps.update.outputs.version }}"
           body: |
             Automated version update from upstream.
 
-            - Previous: `${{ steps.current.outputs.version }}`
-            - New: `${{ steps.latest.outputs.version }}`
+            - Previous: `${{ steps.update.outputs.current }}`
+            - New: `${{ steps.update.outputs.version }}`
+            - Source commit: `${{ steps.update.outputs.commit }}`
 
-            [Upstream release](https://github.com/42wim/matterbridge/releases/tag/${{ steps.latest.outputs.version }})
-          branch: auto-update-${{ steps.latest.outputs.version }}
+            [Upstream release](https://github.com/42wim/matterbridge/releases/tag/${{ steps.update.outputs.version }})
+          branch: auto-update-${{ steps.update.outputs.version }}
           delete-branch: true
