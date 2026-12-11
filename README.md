@@ -8,6 +8,11 @@ This snap is strictly confined and has only `network` and `network-bind` interfa
 
 Note: The `matterbridge.toml` configuration file should be located in `/var/snap/matterbridge/common`.
 
+On a fresh installation, the service retries every ten seconds until a valid
+configuration is present. This avoids exhausting systemd's start limit before
+the configuration is supplied. After editing a running service's configuration,
+use `sudo snap restart matterbridge` to apply it.
+
 ## Source and service validation
 
 The recipe pins the release's full upstream commit and retains it inside the snap

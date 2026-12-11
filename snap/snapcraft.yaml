@@ -36,6 +36,7 @@ apps:
     command: bin/matterbridge -conf $SNAP_COMMON/matterbridge.toml
     daemon: simple
     restart-condition: on-failure
+    restart-delay: 10s
     plugs:
       - network
       - network-bind
