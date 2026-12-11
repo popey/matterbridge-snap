@@ -23,7 +23,10 @@ def require(value, message):
 
 
 def run(args, **kwargs):
-    return subprocess.run(args, check=True, capture_output=True, text=True, timeout=60, **kwargs).stdout.strip()
+    result = subprocess.run(args, capture_output=True, text=True, timeout=60, **kwargs)
+    if result.returncode:
+        raise RuntimeError(args[0] + ' failed: ' + result.stderr[-4000:])
+    return result.stdout.strip()
 
 
 def sha(path):
@@ -173,9 +176,15 @@ def main():
         report['checks'].append('service-stop')
     except Exception as error:
         report['error'] = (type(error).__name__ + ': ' + str(error)).replace(token, '[redacted]')
-        raise
+        raise RuntimeError(report['error']) from None
     finally:
         try:
+            try:
+                logs = subprocess.run(['journalctl', '-u', UNIT, '--no-pager', '-n', '200'],
+                                      capture_output=True, text=True, timeout=15)
+                (evidence / 'service.log').write_text((logs.stdout + logs.stderr).replace(token, '[redacted]'))
+            except Exception:
+                report['service_log_unavailable'] = True
             if service_owned:
                 run(['snap', 'stop', 'matterbridge'])
             if owner is not None:
